@@ -76,7 +76,7 @@
 <script src="ui/record/record.js"></script>
 <script src="ui/collection/collection.js"></script>
 <script src="ui/editor/editor.js"></script>
-<script src="input.js"></script></body>
+<script src="input.js?v=1217-full"></script></body>
 </html>
 // Gesture detection never scrubs a video. One gesture requests one whole shot.
 // The source renderer's row pitch, story travel, and feed height at 1920×720.
@@ -193,6 +193,30 @@ function motion(e){
  }
 }
 stage.addEventListener('pointermove',e=>{wake();motion(e)});
+// Request fullscreen in the original trusted tap, before the next shot starts.
+// Keep the native exit gesture effective for the rest of the presentation.
+let firstPresentationTap=true;
+function rememberFullscreen(){
+ if(document.fullscreenElement||document.webkitFullscreenElement)firstPresentationTap=false
+}
+document.addEventListener('fullscreenchange',rememberFullscreen);
+document.addEventListener('webkitfullscreenchange',rememberFullscreen);
+function presentHome(hit){
+ if(!firstPresentationTap||step!=='home')return;
+ firstPresentationTap=false;
+ if(hit?.to==='full'||document.fullscreenElement||document.webkitFullscreenElement)return;
+ const root=document.documentElement;
+ try{
+  const request=root.requestFullscreen
+   ?root.requestFullscreen({navigationUI:'hide'})
+   :root.webkitRequestFullscreen?.();
+  request?.catch(()=>{});
+ }catch{}
+}
+// A click in the black margin keeps the current home screen in place.
+document.addEventListener('click',e=>{
+ if(e.isTrusted&&e.button===0&&(e.target===document.body||e.target===document.documentElement))presentHome()
+});
 function finish(e,cancel){
  motion(e);contact.delete(e.pointerId);wake();
  const g=activeGesture;
@@ -204,7 +228,10 @@ function finish(e,cancel){
   if(g.enabled&&Math.abs(g.distance)>1.2)gesture(g.distance<0?'pinch':'spread');
   return
  }
- if(g.moved<1.3){activate(g.hit);return}
+ if(g.moved<1.3){
+  if(e.isTrusted)presentHome(g.hit);
+  activate(g.hit);return
+ }
  if(!g.enabled||g.y<12)return;
  gesture(Math.abs(g.dx)>Math.abs(g.dy)?g.dx<0?'left':'right':g.dy<0?'up':'down')
 }

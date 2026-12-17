@@ -26,6 +26,14 @@ jobs:
           persist-credentials: false
       - name: Verify all files against the presentation originals
         run: python3 checks/build.py
+      - name: Check first interaction before deployment
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.54.2
+          python3 -m http.server 8111 --bind 127.0.0.1 --directory site > "$RUNNER_TEMP/http.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 4 --retry-connrefused http://127.0.0.1:8111/ -o /dev/null
+          node checks/browser.cjs http://127.0.0.1:8111/ preflight
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
@@ -40,7 +48,5 @@ jobs:
         if: ${{ !cancelled() && steps.deployment.outcome == 'success' }}
         env:
           SITE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.54.2
-          node checks/browser.cjs "$SITE_URL"
+        run: node checks/browser.cjs "$SITE_URL"
 
