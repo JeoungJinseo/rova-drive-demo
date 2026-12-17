@@ -6,12 +6,17 @@ const assert = require('node:assert/strict');
   try {
     const p=await browser.newPage({viewport:{width:1440,height:900}});
     p.setDefaultTimeout(30000);
+    if(process.argv[3]==='preflight')p.on('response',r=>{if(r.url().includes('keywords.mp4'))console.log('Video response',r.status())});
     const errs=[];
     p.on('pageerror',e=>{console.error(e.message);errs.push(e.message)});
     p.on('response',r=>{if(r.status()>=400){console.error(r.status(),r.url());errs.push(r.url())}});
     await p.goto(base,{waitUntil:'domcontentloaded'});
     const btn=key=>p.locator('#zones [data-next="'+key+'"]').first();
-    const tap=key=>btn(key).click();
+    const tap=async key=>{
+      await btn(key).click();
+      console.log('Tapped',key);
+    };
+    p.on('requestfailed',r=>{ if(r.failure()?.errorText!=='net::ERR_ABORTED') console.log('Failed request',r.url(),r.failure()?.errorText) });
     const home=async()=>{await p.keyboard.press('h');await btn('family').waitFor()};
     await p.waitForFunction(()=>document.querySelector('#home').naturalWidth>0);
     assert.equal(await p.title(),'ROVA · 나의 드라이브');

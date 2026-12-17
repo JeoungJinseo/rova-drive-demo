@@ -5,6 +5,7 @@ on:
     paths:
       - 'bundle/**'
       - 'manifest.json'
+      - 'checks/browser.cjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,11 +29,13 @@ jobs:
         run: python3 checks/build.py
       - name: Check first interaction before deployment
         run: |
-          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.54.2
-          python3 -m http.server 8111 --bind 127.0.0.1 --directory site > "$RUNNER_TEMP/http.log" 2>&1 &
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.54.2 serve-handler@6.1.6
+          node -e 'const serve = require("serve-handler"); require("node:http").createServer((req,res)=>serve(req,res,{public:"site"})).listen(8111,"127.0.0.1")' > "$RUNNER_TEMP/http.log" 2>&1 &
           pid=$!
           trap 'kill "$pid" || true' EXIT
           curl -fsS --retry 4 --retry-connrefused http://127.0.0.1:8111/ -o /dev/null
+          curl -fsS --range 0-127 http://127.0.0.1:8111/media/keywords.mp4 -o "$RUNNER_TEMP/range.bin"
+          test "$(wc -c < "$RUNNER_TEMP/range.bin")" -eq 128
           node checks/browser.cjs http://127.0.0.1:8111/ preflight
       - uses: actions/upload-pages-artifact@v3
         with:
