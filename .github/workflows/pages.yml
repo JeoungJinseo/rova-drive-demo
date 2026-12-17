@@ -1,9 +1,10 @@
-name: Publish ROVA 1.4.7
+name: ROVA presentation
 on:
   push:
     branches: [main]
     paths:
       - 'bundle/**'
+      - 'manifest.json'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +16,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -22,19 +24,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify and extract the fixed presentation
-        shell: bash
-        run: |
-          cat bundle/*.part > "$RUNNER_TEMP/demo.zip"
-          echo "12956f717c5a7c8165c194d5d782c997d0fd905576c622bc813d18a89f1589fd  $RUNNER_TEMP/demo.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/demo.zip" -d site
-          test -s site/index.html
-          test "$(find site -type f | wc -l)" -eq 182
-          test "$(find site -name '*.mp4' | wc -l)" -eq 32
-          touch site/.nojekyll
+      - name: Verify all files against the presentation originals
+        run: python3 checks/build.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-      - name: Deploy ROVA
+      - name: Publish static files
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Check 182 public assets and 32 video ranges
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python3 checks/public.py "$SITE_URL"
+      - name: Test controls and inline playback in Chrome without a login
+        if: ${{ !cancelled() && steps.deployment.outcome == 'success' }}
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.54.2
+          node checks/browser.cjs "$SITE_URL"
+

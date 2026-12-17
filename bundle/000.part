@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>ROVA · 나의 드라이브</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090e0e'/%3E%3Cpath d='M17 49V15H35Q53 15 45 30Q40 35 33 35L48 49M17 34H34' stroke='%2342ffba' stroke-width='6' fill='none'/%3E%3C/svg%3E">
+<link rel="preload" href="media/home.jpg" as="image">
+<link rel="preload" as="image" href="ui/list.jpg">
+<link rel="preload" as="image" href="ui/stories/row.jpg">
+<link rel="preload" as="image" href="ui/stories/feed3.jpg">
+<link rel="preload" as="image" href="ui/stories/feed5.jpg">
+<link rel="preload" as="image" href="ui/reel.webp">
+<link rel="preload" as="image" href="ui/memory.webp">
+<link rel="preload" as="image" href="ui/nav.webp">
+<link rel="stylesheet" href="stage.css">
+<link rel="stylesheet" href="ui/record/record.css">
+<link rel="stylesheet" href="ui/album/album.css">
+<link rel="stylesheet" href="ui/collection/collection.css">
+<link rel="stylesheet" href="ui/editor/editor.css">
+</head>
+<body>
+<main id="stage" aria-label="ROVA 차량용 디스플레이">
+  <div id="screens">
+    <img src="media/home.jpg" class="scene in" id="home" alt="ROVA · 나의 드라이브. 떠나기, 둘러보기, 아카이브, 프로필" draggable="false">
+    <div id="captureUI" hidden aria-hidden="true">
+      <div id="captureMap">
+        <div id="captureTrack">
+          <svg viewBox="0 0 676 720" width="100%" height="100%">
+            <defs>
+              <radialGradient id="carGlow">
+                <stop stop-color="#a8ffed" stop-opacity=".55"/>
+                <stop offset=".62" stop-color="#83fce0" stop-opacity=".17"/>
+                <stop offset="1" stop-color="#84ffde" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <g id="captureCar" transform="translate(553.5 515) rotate(-120)">
+              <circle r="52" fill="url(#carGlow)"/>
+              <circle class="carPulse" r="18" fill="none" stroke="#abffec"/>
+              <circle r="17" stroke="#edffff" stroke-width="2.6" fill="#113136"/>
+              <path d="M14 0 -8 -10 -5 0 -8 10Z" fill="#f6ffff"/>
+            </g>
+          </svg>
+        </div>
+        <img src="ui/camera/recording-ui.png" alt="">
+      </div>
+      <div id="cameraPane"></div>
+      <div class="cameraBadge"><i></i><span id="captureSource"></span></div>
+      <div class="cameraFlip">
+        <svg fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M2 11a10 10 0 0 1 18-5l1 1m0-5v5h-5M22 13a10 10 0 0 1-18 5l-1-1m0 5v-5h5"/></svg>
+        <span id="captureNext"></span>
+      </div>
+      <div class="cameraClock"><i></i><span id="captureTime">00:00</span></div>
+      <div class="cameraStop"></div>
+      <img id="cameraThumb" alt="">
+    </div>
+    <img id="firstDial" src="ui/dial/first.png" alt="" hidden>
+    <div id="dialMark" aria-hidden="true" hidden><span></span></div>
+    <div id="dialDrift" aria-hidden="true" hidden><div></div></div>
+  </div>
+  <div id="zones"></div>
+  <button id="goBack" type="button" aria-label="뒤로 가기" hidden><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15.5 4-8 8 8 8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <div id="wait" hidden></div>
+  <div id="help" hidden><span id="step"></span><kbd>Space</kbd> 진행 <kbd>←</kbd> 이전 <kbd>H</kbd> 홈 <kbd>F</kbd> 전체 화면 <kbd>G</kbd> 표시 <kbd>M</kbd> 소리 <kbd>?</kbd> 도움말</div>
+  <div id="info" hidden role="alert"></div>
+  <div id="cue" aria-hidden="true" hidden></div>
+  <span class="sr" aria-live="polite" id="live"></span>
+</main>
+<script src="ui/album/album.js"></script>
+<script src="timeline.js"></script>
+<script src="ui/cues.js"></script>
+<script src="sound.js"></script>
+<script src="rova.js"></script>
+<script src="layers.js"></script>
+<script src="ui/record/record.js"></script>
+<script src="ui/collection/collection.js"></script>
+<script src="ui/editor/editor.js"></script>
+<script src="input.js"></script></body>
+</html>
+// Gesture detection never scrubs a video. One gesture requests one whole shot.
+// The source renderer's row pitch, story travel, and feed height at 1920×720.
+// Keep the header as a separate layer and move only the content under the hand.
+const listCuts={
+ grid:{src:'list',y:500/1463,h:963/1463,travel:763/1463,forward:'scrolled',back:'gridFour'},
+ stories:{src:'stories/row',x:true,y:180/720,h:368/720,travel:716/1920,forward:'storiesNext',back:'stories'},
+ feed:{src:'stories/feed5',y:102/720,h:618/720,travel:436/720,forward:'post',back:'feed'}
+};
+let pan=null;
+function trackFor(d){
+ if(!ready||quick||paused||photoView||player||playing||liveArchive)return;
+ if(step==='gridFour'&&d==='up'||step==='scrolled'&&d==='down')return listCuts.grid;
+ const first=step==='stories',other=step==='storiesNext'||step==='feed';
+ if(first&&d==='left'||other&&d==='right')return listCuts.stories;
+ if(((first||other)&&d==='up')||(step==='post'&&d==='down')){
+   const prev=step==='post'?historyStack.at(-1):step;
+   return {...listCuts.feed,src:prev==='stories'?'stories/feed3':'stories/feed5',
+    back:['stories','storiesNext','feed'].includes(prev)?prev:'feed'}
+ }
+}
+function panStart(cut,source){
+ const box=make('div','touchWindow',stage),img=make('img','touchStrip',box);
+ box.setAttribute('aria-hidden','true');box.style.top=cut.y*100+'%';box.style.height=cut.h*100+'%';
+ img.draggable=false;img.src='ui/'+cut.src+'.jpg';
+ img.style.width=(cut.x?100*(1+cut.travel):100)+'%';
+ img.style.height=(cut.x?100:100*(1+cut.travel/cut.h))+'%';
+ const start=Number(step===cut.forward);
+ pan={box,img,cut,source,start,pos:start,time:performance.now(),velocity:0};
+ $('cue').hidden=true;panDraw(pan,start);
+ return pan
+}
+function panDraw(p,pos){
+ p.pos=Math.max(0,Math.min(1,pos));
+ const v=-100*p.pos*p.cut.travel/(p.cut.travel+(p.cut.x?1:p.cut.h));
+ p.img.style.transform=p.cut.x?'translate3d('+v+'%,0,0)':'translate3d(0,'+v+'%,0)'
+}
+function panMove(p,pos){
+ const t=performance.now(),before=p.pos;
+ panDraw(p,pos);
+ if(Math.abs(p.pos-before)>.0001){
+  p.velocity=(p.pos-before)/Math.max(8,t-p.time);p.time=t
+ }
+}
+function panEnd(p,cancel=false){
+ if(!p||p!==pan||p.ending)return;
+ p.ending=true;clearTimeout(p.timer);
+ const speed=performance.now()-p.time<95?p.velocity:0;
+ const cross=Math.abs(p.pos-p.start)>.17||Math.abs(speed)>.0012||p.source==='wheel';
+ const end=!cancel&&cross?1-p.start:p.start;
+ if(end!==p.start)feedback.play('drift');
+ const distance=Math.abs(end-p.pos),duration=matchMedia('(prefers-reduced-motion: reduce)').matches?0:Math.max(120,Math.min(655,120+distance*590-Math.min(160,Math.abs(speed)*34000)));
+ const start=p.pos,then=performance.now();
+ function coast(now){
+  if(pan!==p)return;
+  const f=duration?Math.max(0,Math.min(1,(now-then)/duration)):1;
+  panDraw(p,end+(start-end)*Math.pow(1-f,2.55));
+  if(f<1){p.job=requestAnimationFrame(coast);return}
+  pan=null;
+  if(end===p.start){p.box.remove();cueHelp();return}
+  const id=end?p.cut.forward:p.cut.back;
+  const undo=historyStack.at(-1)===id;
+  if(undo)historyStack.pop();
+  // Keep the exact end pose until the destination frame has been decoded.
+  go(id,{still:true,noHistory:undo,fromPan:true}).finally(()=>requestAnimationFrame(()=>p.box.remove()))
+ }
+ p.job=requestAnimationFrame(coast)
+}
+function clearPan(){
+ if(!pan)return;
+ clearTimeout(pan.timer);cancelAnimationFrame(pan.job);pan.box.remove();pan=null
+}
+
+function point(e){
+ const r=stage.getBoundingClientRect();
+ return {x:(e.clientX-r.left)/r.width*100,y:(e.clientY-r.top)/r.height*100}
+}
+function gesture(direction){
+ const s=states[step];
+ if(liveArchive||photoView||!ready||!s||quick||player||paused||s.menu)return;
+ const h=s.buttons.find(h=>h.gesture===direction)||s.swipes?.find(h=>h.direction===direction);
+ if(h)activate(h)
+}
+function span(){
+ const [a,b]=contact.values();
+ return Math.hypot(a.x-b.x,(a.y-b.y)*.375)
+}
+stage.addEventListener('pointerdown',e=>{
+ if(pan)return;
+ if(e.button!==0||player||photoView||e.target.closest('#goBack,.direct'))return;
+ wake();const p=point(e);contact.set(e.pointerId,p);
+ try{stage.setPointerCapture(e.pointerId)}catch{}
+ if(contact.size===1){
+  activeGesture={id:e.pointerId,hit:e.target.closest('.zone')?._hit,...p,
+   gen:generation,enabled:ready&&!paused,moved:0}
+ }else if(activeGesture&&contact.size===2){
+  clearPan();cueHelp();activeGesture.span=span();activeGesture.multi=true
+ }
+ e.preventDefault()
+});
+function motion(e){
+ const g=activeGesture;
+ if(!g||g.gen!==generation||!contact.has(e.pointerId))return;
+ const p=point(e);contact.set(e.pointerId,p);
+ if(g.multi){
+  if(contact.size===2)g.distance=span()-g.span;
+ }else{
+  g.dx=p.x-g.x;g.dy=(p.y-g.y)*.375;g.moved=Math.max(g.moved,Math.hypot(g.dx,g.dy));
+  if(g.y>=12&&g.enabled&&g.moved>.6&&!pan){
+   const d=Math.abs(g.dx)>Math.abs(g.dy)?g.dx<0?'left':'right':g.dy<0?'up':'down';
+   const cut=trackFor(d);if(cut)panStart(cut,'drag')
+  }
+  if(pan?.source==='drag'&&!pan.ending)panMove(pan,pan.start-(pan.cut.x?g.dx:g.dy)/(100*pan.cut.travel))
+ }
+}
+stage.addEventListener('pointermove',e=>{wake();motion(e)});
+function finish(e,cancel){
+ motion(e);contact.delete(e.pointerId);wake();
+ const g=activeGesture;
+ if(!g||g.gen!==generation||(!g.multi&&g.id!==e.pointerId))return;
+ activeGesture=null;
+ if(pan?.source==='drag'){panEnd(pan,cancel);return}
+ if(cancel||pan)return;
+ if(g.multi){
+  if(g.enabled&&Math.abs(g.distance)>1.2)gesture(g.distance<0?'pinch':'spread');
+  return
+ }
+ if(g.moved<1.3){activate(g.hit);return}
+ if(!g.enabled||g.y<12)return;
+ gesture(Math.abs(g.dx)>Math.abs(g.dy)?g.dx<0?'left':'right':g.dy<0?'up':'down')
+}
+stage.addEventListener('pointerup',e=>finish(e,false));
+stage.addEventListener('pointercancel',e=>finish(e,true));
+let wheelAt=-Infinity,used=false,total=0,lastDirection='';
+stage.addEventListener('wheel',e=>{
+ if(editor||player||photoView||collection&&!quick)return;
+ if(ambient?.list&&!e.ctrlKey){
+  ambient.stopScroll();
+  const list=ambient.list;
+  if(list.contains(e.target))return;
+  e.preventDefault();
+  list.scrollTop+=e.deltaY*(e.deltaMode===2?list.clientHeight:e.deltaMode===1?16:1);
+  return
+ }
+ e.preventDefault();
+ const now=performance.now();
+ const d=e.ctrlKey?(e.deltaY>0?'pinch':'spread'):Math.abs(e.deltaX)>Math.abs(e.deltaY)?(e.deltaX>0?'left':'right'):(e.deltaY>0?'up':'down');
+ if(now-wheelAt>220){used=false;total=0}
+ wheelAt=now;
+ if(!ready||paused||quick||step==='home'){used=true;return}
+ if((pan?.source==='wheel'&&!pan.ending)||(!pan&&!used&&trackFor(d)&&!e.ctrlKey)){
+  const cut=pan?.cut||trackFor(d),r=stage.getBoundingClientRect();
+  const delta=(cut.x?e.deltaX:e.deltaY)*(e.deltaMode?16:1);
+  if(!pan&&Math.abs(delta)<.4)return;
+  const p=pan||panStart(cut,'wheel');
+  panMove(p,p.pos+delta/((cut.x?r.width:r.height)*cut.travel));
+  p.travel=(p.travel||0)+Math.abs(delta);used=true;clearTimeout(p.timer);
+  if(p.pos===1-p.start)panEnd(p);
+  else p.timer=setTimeout(()=>panEnd(p,p.travel<7),85);
+  return
+ }
+ if(used||pan)return;
+ // A second downward scroll at the top must not change the column count.
+ if(step==='gridFour'&&d==='down'){used=true;return}
+ if(d!==lastDirection)total=0;
+ lastDirection=d;total+=Math.max(Math.abs(e.deltaX),Math.abs(e.deltaY))*(e.deltaMode?16:1);
+ if(total<(e.ctrlKey?2:9))return;
+ used=true;gesture(d)
+},{passive:false});
+$('goBack').addEventListener('click',back);
+install();wake();
+for(const name of ['keywords','browse','archive'])video(name,'metadata');
+'use strict';
+// Only the interaction movie is allowed to change the active screen.
+// The moving layers below have no navigation or auto-advance callbacks.
+let ambient=null,photoView=null,liveArchive=null,archiveSlot=0;
+let browseStop=1;
+// Sync the sharp mark and its soft halo to the same clock as the dial.
+// Darken with the mic overlay. A paused selection never pulses or flashes.
+const dialColors=[[249,176,155],[186,232,247],[193,226,210],[243,218,181],[218,205,242]];
+const markChanges=[
+ [1.04,2.04,1],[3.08,4.13,2],[5.18,6.18,3],[7.18,8.23,4],[9.18,10.18,0],
+ [12.24,13.27,1],[15.42,16.42,2],[22.8,23.83,3],[25.56,26.58,4]
+];
+function dialMarkAt(t){
+ const mark=$('dialMark');
+ const ease=x=>.5-.5*Math.cos(Math.PI*Math.max(0,Math.min(1,x)));
+ let rgb=dialColors[0],breath=0;
+ for(const [start,end,next] of markChanges){
+  if(t<start)break;
+  if(t>=end){rgb=dialColors[next];continue}
+  const u=ease((t-start)/(end-start));
+  rgb=rgb.map((c,i)=>c+(dialColors[next][i]-c)*u);
+  breath=4*u*(1-u);break
+ }
+ const level=1-ease((t-17.27)/.46)+ease((t-20.81)/.5);
+ const tint=(amount,floor=0)=>'rgb('+rgb.map(c=>Math.round((floor+c*amount)*level)).join(',')+')';
+ mark.style.color=tint(1);
+ mark.style.setProperty('--veil',tint(.077,4));
+ mark.style.setProperty('--bloom',.52+breath*.14);
+ $('dialDrift').style.opacity=level
+}
+const loopNames={seoyeon:'ride',camera:'galleryPath',selected:'galleryPath',reel:'reel',reelAgain:'reel',swiped:'swiped',memory:'memory',album:'album',course:'course'};
+function make(tag,cls,root){
+ const el=document.createElement(tag);el.className=cls;root.append(el);return el
+}
+function mountLayers(){
+ if(['grid','gridFour','scrolled'].includes(step)){
+  if(!collection)mountCollection();
+  install();return
+ }
+ if(step==='shelf'&&!liveArchive){mountArchive();return}
+ if(ambient)return;
+ const key=loopNames[step];
+ if(!key&&!['ride','returnMap'].includes(step))return;
+ const box=make('div','atRest',stage);
+ box.setAttribute('aria-hidden','true');
+ const layer=ambient={box,key,video:null,resume:false};
+ if(!key){
+  make('div','positionPing',box);
+  return
+ }
+ const v=layer.video=make('video','ambientFilm',box);
+ if(step==='seoyeon')mountRecord(layer);
+ if(key==='album'){
+  box.removeAttribute('aria-hidden');v.setAttribute('aria-hidden','true');
+  box.classList.add('albumLayer');
+  mountMemoryStops(box,'ui/album/',browseStop,i=>{browseStop=i})
+ }
+ v.defaultMuted=v.muted=v.loop=v.playsInline=true;v.preload='auto';v.disablePictureInPicture=true;
+ v.setAttribute('playsinline','');v.setAttribute('muted','');
+ if(key==='galleryPath')box.classList.add('pathLight');
+ if(key==='reel'||key==='memory'){
+  // The foreground changes as a card opens. Keep one playback clock underneath.
+  box.classList.add('rideLayer');
+  box.classList.toggle('expanded',key==='memory');
+  for(const name of ['reel','memory','nav']){
+   const img=make('img','rideOverlay '+name,box);
+   img.alt='';img.draggable=false;img.src='ui/'+name+'.webp'
+  }
+  layer.ride=true
+ }
+ v.onplaying=()=>{if(ambient===layer)box.classList.add('loaded');else v.pause()};
+ v.src='ui/'+(layer.ride?'ride':key)+'.mp4';
+ if(document.hidden)layer.resume=true;
+ else v.play().catch(()=>{if(ambient===layer)layer.resume=true})
+}
+function suspendAmbient(){
+ if(ambient?.video&&!ambient.video.paused){ambient.video.pause();ambient.resume=true}
+}
+function resumeAmbient(){
+ if(!ambient?.resume||!ambient.video)return;
+ ambient.resume=false;ambient.video.play().catch(()=>{})
+}
+function changeRide(id){
+ if(!ambient?.ride||!['reel','reelAgain','memory'].includes(id))return false;
+ ambient.key=loopNames[id];
+ ambient.box.classList.toggle('expanded',id==='memory');
+ if(ambient.video.paused){ambient.resume=true;if(!document.hidden)resumeAmbient()}
+ return true
+}
+function stopLayers(){
+ if(collection){collection.root.remove();collection=null}
+ if(ambient){
+  ambient.stopScroll?.();
+  const {box,video}=ambient;ambient=null;
+  if(video){video.onplaying=null;video.pause()}
+  if(video&&box.classList.contains('loaded')){
+   box.style.transition='opacity .12s ease-out';box.style.opacity='0';
+   setTimeout(()=>box.remove(),140)
+  }else box.remove()
+ }
+ if(photoView){photoView.box.remove();photoView=null}
+ if(liveArchive){liveArchive.frame.remove();liveArchive=null}
+}
+function openPhoto(h){
+ if(!ready||photoView)return;
+ const n=Number(h.to.split(':')[1]);
+ const box=make('section','storyPhoto',stage);
+ const panel=make('div','storyExpand',box);
+ const url='ui/stories/'+n+'.jpg';
+ const img=make('img','storyStill',panel);img.src=url;img.alt=owners[n];img.draggable=false;
+ img.style.objectPosition='50% '+[0,12,48,44,54,50,0][n]+'%';
+ panel.style.setProperty('--story','url("'+url+'")');
+ const content=make('div','storyChrome',box);
+ const progress=make('i','storyProgress',content);
+ const photo=make('img','storyBadge',content);photo.src='ui/stories/badge'+n+'.jpg';photo.alt='';
+ const title=make('b','storyName',content);title.textContent=owners[n];
+ const close=make('button','storyClose',content);
+ close.type='button';close.setAttribute('aria-label','스토리 닫기');close.textContent='×';close.onclick=closePhoto;
+ const clip='inset(27.35% '+(100-h.x-h.w)+'% 32.4% '+h.x+'% round .84cqw)';
+ const x=h.x+h.w/2-50;
+ const speed=matchMedia('(prefers-reduced-motion: reduce)').matches?0:1;
+ const anim=(el,k,d,easing='ease')=>el.animate(k,{duration:d*speed,easing,fill:'both'});
+ const shape=anim(panel,[{clipPath:clip},{clipPath:'inset(0% 0% 0% 0% round 0cqw)'}],730,'cubic-bezier(.16,.78,.18,1)');
+ const grow=anim(img,[{transform:'translate('+x+'%,-2.6%) scale(.405)'},{transform:'none'}],730,'cubic-bezier(.16,.78,.18,1)');
+ const head=anim(content,[{opacity:0},{opacity:0,offset:.4},{opacity:1}],710);
+ const shade=anim(box,[{backgroundColor:'transparent'},{backgroundColor:'rgba(0,0,0,.8)'}],580);
+ photoView={box,progress,anims:[shape,grow,head,shade],n};
+ panel.onclick=()=>progress.classList.toggle('hold');
+ box.setAttribute('aria-label',owners[n]+' 스토리');install()
+}
+function closePhoto(){
+ if(!photoView||photoView.closing)return;
+ const view=photoView;view.closing=true;
+ for(const a of view.anims){a.playbackRate=-1.26;a.play()}
+ const finish=()=>{if(photoView===view){photoView=null;view.box.remove();install()}};
+ view.anims[0].finished.then(finish,finish);
+ setTimeout(finish,650)
+}
+function mountArchive(){
+ const frame=make('iframe','archiveView',stage);
+ frame.title='아카이브';frame.setAttribute('allow','autoplay');frame.src='ui/archive/demo.html#'+archiveSlot;
+ liveArchive={frame,mode:'loading',label:''};install()
+}
+function archiveCommand(cmd){
+ liveArchive?.frame.contentWindow.postMessage({rova:cmd},'*')
+}
+window.addEventListener('message',e=>{
+ if(!liveArchive||e.source!==liveArchive.frame.contentWindow||!e.data?.archive)return;
+ const {archive:mode,index,label,key}=e.data;
+ if(mode==='slide'){feedback.play('slide');return}
+ if(Number.isInteger(index))archiveSlot=index;
+ if(mode==='exit'){backScene();return}
+ if(mode==='full'){fullscreen();return}
+ if(mode==='launch'){go('camera');return}
+ if(mode==='error'){
+  liveArchive.frame.remove();liveArchive=null;install();message('아카이브를 여는 중 오류가 발생했어요. '+(e.data.reason||''));return
+ }
+ if(mode==='key'){
+   if(key==='M')feedback.toggle();
+   else if(key==='H'||key==='HOME')toHome();
+   else if(key==='G'){hints=!hints;cueHelp()}
+   else if(key==='F')fullscreen();
+   else if(key==='R'){archiveSlot=0;go('shelf',{replace:true})}
+   else if(['1','2','3'].includes(key))go(cards[+key-1][1]);return
+ }
+ if(mode==='detail')return;
+ liveArchive.mode=mode;
+ if(label)liveArchive.label=label;
+ liveArchive.frame.classList.add('shown');cueHelp()
+});
+function showLayerHint(){
+ if(!photoView&&!liveArchive)return false;
+ const mode=photoView?'photo':liveArchive.mode;
+ const data={photo:[96,19.5,'스토리 닫기'],cover:[77,52,'다음 카드'],preview:[72.35,76.5,'추억 보기'],
+  album:[54,22,'코스 자세히보기'],course:[45.5,22,'추억 모아보기']}[mode];
+ const cue=$('cue');cue.classList.remove('micCue');cue.hidden=!data||!hints;
+ if(data){cue.style.left=data[0]+'%';cue.style.top=data[1]+'%'}
+ $('help').hidden=!help;
+ const label=(liveArchive?.label||'')+' '+(data?.[2]||'');
+ $('step').textContent=label;$('live').textContent=label;
+ return true
+}
