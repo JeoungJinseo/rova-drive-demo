@@ -1599,7 +1599,6 @@ html.embedded #viewer button[data-close]{z-index:5;background:#101416bf}
 #bar{display:none!important}
 #stage{width:100vw;height:100vh}
 #memory.controls:not(.active) #corners #more{visibility:hidden}
-#stage:after{content:'';pointer-events:none;position:absolute;inset:0 0 auto;height:12.5%;z-index:1000;background:url(../../nav.jpg) center top/100% 100% no-repeat;mask-image:linear-gradient(#000 75%,transparent);-webkit-mask-image:linear-gradient(#000 75%,transparent)}
 
 #arcNav{position:fixed;pointer-events:none;z-index:1400;width:100%;height:12.5%;left:0;top:0;mask-image:linear-gradient(#000 84%,transparent);-webkit-mask-image:linear-gradient(#000 84%,transparent)}
 #routeBar{display:none!important}
